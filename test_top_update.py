@@ -22,6 +22,15 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def do_GET(self):
+        redirect = getattr(self.server, "redirects", {}).get(self.path)
+        if redirect:
+            self.send_response(302)
+            self.send_header("Location", redirect)
+            self.end_headers()
+        else:
+            super().do_GET()
+
 
 @unittest.skipUnless(PWSH and shutil.which("ffmpeg"), "Requires PowerShell and FFmpeg")
 class TopUpdateTests(unittest.TestCase):
@@ -173,6 +182,25 @@ class TopUpdateTests(unittest.TestCase):
     def test_image_download_failure_preserves_existing_files(self):
         (self.site / "current.jpg").unlink()
         self.assert_download_failure()
+
+    def test_foreign_origins_and_non_http_images_are_rejected(self):
+        for source in (
+            f"http://localhost:{self.server.server_port}/current.jpg",
+            "http://127.0.0.1:1/current.jpg",
+            self.url.replace("http:", "https:") + "/current.jpg",
+            (self.site / "current.jpg").as_uri(),
+        ):
+            with self.subTest(source=source):
+                (self.site / "toppage.html").write_text(f'<img src="{source}">')
+                self.assert_download_failure()
+
+    def test_page_and_image_redirects_are_rejected(self):
+        for path in ("/toppage.html", "/current.jpg"):
+            with self.subTest(path=path):
+                self.server.redirects = {
+                    path: f"http://localhost:{self.server.server_port}/current.jpg"
+                }
+                self.assert_download_failure()
 
     def test_invalid_image_preserves_existing_files(self):
         (self.site / "current.jpg").write_text("<html>upstream error page</html>")

@@ -5,11 +5,16 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $pageUri = [uri]($url.TrimEnd('/') + '/toppage.html')
-$source = (Invoke-WebRequest -Uri $pageUri -Headers @{'Cache-Control' = 'no-cache'}).Images[0].src
+$source = (Invoke-WebRequest -Uri $pageUri -MaximumRedirection 0 -Headers @{'Cache-Control' = 'no-cache'}).Images[0].src
 if ([string]::IsNullOrWhiteSpace($source)) {
     throw "No top image found at $pageUri"
 }
 $imageUri = [uri]::new($pageUri, $source)
+if ($imageUri.Scheme -notin @('http', 'https') -or
+    $imageUri.Scheme -ne $pageUri.Scheme -or
+    $imageUri.Authority -ne $pageUri.Authority) {
+    throw "Top image must use the same HTTP origin as $pageUri"
+}
 $filename = [IO.Path]::GetFileName($imageUri.LocalPath)
 if ([string]::IsNullOrWhiteSpace($filename)) {
     throw "No image filename in $imageUri"
@@ -19,7 +24,7 @@ $temporaryDirectory = New-Item -ItemType Directory -Path "$PSScriptRoot/.downloa
 try {
     $download = Join-Path $temporaryDirectory.FullName 'top.jpg'
     $webp = Join-Path $temporaryDirectory.FullName 'top.webp'
-    Invoke-WebRequest -Uri $imageUri -Headers @{'Cache-Control' = 'no-cache'} -OutFile $download
+    Invoke-WebRequest -Uri $imageUri -MaximumRedirection 0 -Headers @{'Cache-Control' = 'no-cache'} -OutFile $download
 
     $newHash = (Get-FileHash $download -Algorithm SHA256).Hash
     $oldHash = if (Test-Path "$PSScriptRoot/top.jpg") {
