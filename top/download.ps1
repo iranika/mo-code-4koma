@@ -41,7 +41,16 @@ try {
     }
 
     New-Item -ItemType Directory -Path "$PSScriptRoot/archives" -Force | Out-Null
-    Copy-Item $download "$PSScriptRoot/archives/$filename"
+    $archive = Join-Path "$PSScriptRoot/archives" $filename
+    if ((Test-Path -LiteralPath $archive) -and
+        (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $newHash) {
+        $stem = [IO.Path]::GetFileNameWithoutExtension($filename)
+        $extension = [IO.Path]::GetExtension($filename)
+        $archive = Join-Path "$PSScriptRoot/archives" "$stem-$($newHash.ToLowerInvariant())$extension"
+    }
+    if (!(Test-Path -LiteralPath $archive)) {
+        Copy-Item $download $archive
+    }
     Copy-Item $download "$PSScriptRoot/top.jpg"
     & "$PSScriptRoot/generate-archivejson.ps1"
 

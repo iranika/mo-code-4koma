@@ -1,6 +1,7 @@
 """Exercise the top-image scripts against a local HTTP server and Git remote."""
 
 import functools
+import hashlib
 import http.server
 import json
 import os
@@ -134,10 +135,16 @@ class TopUpdateTests(unittest.TestCase):
         self.assertTrue((self.top / "archives/current.jpg").exists())
 
     def test_same_filename_with_changed_content_is_detected(self):
-        expected = self.set_image("current.jpg", "blue")
+        old = (self.top / "archives/current.jpg").read_bytes()
+        expected = self.set_image("nested/current.jpg", "blue")
         self.run_script("download.ps1", "-url", self.url)
         self.run_script("commit.ps1")
-        self.assert_published("current.jpg", expected)
+        archive = f"current-{hashlib.sha256(expected).hexdigest()}.jpg"
+        self.assert_published(archive, expected)
+        self.assertEqual((self.top / "archives/current.jpg").read_bytes(), old)
+        self.run_script("download.ps1", "-url", self.url)
+        self.run_script("commit.ps1")
+        self.assert_published(archive, expected)
 
     def test_identical_image_is_unchanged_and_skips_conversion(self):
         before = self.snapshot()
@@ -225,7 +232,7 @@ class TopUpdateTests(unittest.TestCase):
         self.assertIn("Failed to stage", result.stderr)
 
     def test_commit_failure_is_reported(self):
-        expected = self.set_image("current.jpg", "blue")
+        expected = self.set_image("new.jpg", "blue")
         self.run_script("download.ps1", "-url", self.url)
         hook = self.repo / ".git/hooks/pre-commit"
         hook.write_text("#!/bin/sh\nexit 1\n")
@@ -238,10 +245,10 @@ class TopUpdateTests(unittest.TestCase):
         )
         hook.unlink()
         self.run_script("commit.ps1")
-        self.assert_published("current.jpg", expected)
+        self.assert_published("new.jpg", expected)
 
     def test_push_failure_is_reported(self):
-        expected = self.set_image("current.jpg", "blue")
+        expected = self.set_image("new.jpg", "blue")
         self.run_script("download.ps1", "-url", self.url)
         self.git("remote", "set-url", "origin", str(self.directory / "missing.git"))
         result = self.run_script("commit.ps1", check=False)
@@ -249,7 +256,7 @@ class TopUpdateTests(unittest.TestCase):
         self.assertIn("Failed to push", result.stderr)
         self.git("remote", "set-url", "origin", str(self.remote))
         self.run_script("commit.ps1")
-        self.assert_published("current.jpg", expected)
+        self.assert_published("new.jpg", expected)
 
     def test_missing_feed_marker_fails_before_commit(self):
         self.set_image("current.jpg", "blue")
