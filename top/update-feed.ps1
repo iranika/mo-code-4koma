@@ -2,6 +2,12 @@ param (
     $feedfile = "$PSScriptRoot/feed.atom"
 )
 
+$ErrorActionPreference = 'Stop'
+$feed = Get-Content $feedfile -Raw
+if (!$feed.Contains('<!--insertEntry-->')) {
+    throw "Missing insertion marker in $feedfile"
+}
+
 $dateTimeOffset = [System.DateTimeOffset]::Now
 $id = "tag:iranika.github.io,2019:Repository/194400309/" + $dateTimeOffset.ToString("yyyyMMddHHmmdd")
 $updated = $dateTimeOffset.ToString("yyyy-MM-ddTHH:mm:ssK")
@@ -20,4 +26,4 @@ $entry = @"
   </entry>
 "@
 
-(Get-Content $feedfile) -replace "<!--insertEntry-->", $entry | Out-File -Encoding utf8 $feedfile
+$feed.Replace('<!--insertEntry-->', $entry) | Out-File -Encoding utf8 -NoNewline $feedfile
