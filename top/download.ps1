@@ -2,13 +2,49 @@ param(
     $url = "http://momoirocode.web.fc2.com"
 )
 
-$filename = (Invoke-WebRequest -Uri "$url/toppage.html").Images[0].src
-Invoke-WebRequest -Uri "$url/$filename" -OutFile "$PSScriptRoot/top.jpg"
-Copy-Item "$PSScriptRoot/top.jpg" "$PSScriptRoot/archives/$filename"
+$ErrorActionPreference = 'Stop'
 
-#generate webp
-ffmpeg -y -i "$PSScriptRoot/top.jpg" "$PSScriptRoot/top.webp"
+$pageUri = [uri]($url.TrimEnd('/') + '/toppage.html')
+$source = (Invoke-WebRequest -Uri $pageUri -Headers @{'Cache-Control' = 'no-cache'}).Images[0].src
+if ([string]::IsNullOrWhiteSpace($source)) {
+    throw "No top image found at $pageUri"
+}
+$imageUri = [uri]::new($pageUri, $source)
+$filename = [IO.Path]::GetFileName($imageUri.LocalPath)
+if ([string]::IsNullOrWhiteSpace($filename)) {
+    throw "No image filename in $imageUri"
+}
 
-#generate archives json
+$temporaryDirectory = New-Item -ItemType Directory -Path "$PSScriptRoot/.download-$([guid]::NewGuid())"
+try {
+    $download = Join-Path $temporaryDirectory.FullName 'top.jpg'
+    $webp = Join-Path $temporaryDirectory.FullName 'top.webp'
+    Invoke-WebRequest -Uri $imageUri -Headers @{'Cache-Control' = 'no-cache'} -OutFile $download
 
-& $PSScriptRoot/generate-archivejson.ps1
+    $newHash = (Get-FileHash $download -Algorithm SHA256).Hash
+    $oldHash = if (Test-Path "$PSScriptRoot/top.jpg") {
+        (Get-FileHash "$PSScriptRoot/top.jpg" -Algorithm SHA256).Hash
+    }
+    Write-Host "Top image source $imageUri, SHA256 $newHash"
+
+    if ($newHash -ne $oldHash -or !(Test-Path "$PSScriptRoot/top.webp")) {
+        & ffmpeg -nostdin -hide_banner -loglevel error -y -i $download -frames:v 1 $webp
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path $webp)) {
+            throw "FFmpeg failed to convert $imageUri (exit code $LASTEXITCODE)"
+        }
+        Copy-Item $webp "$PSScriptRoot/top.webp"
+    }
+
+    New-Item -ItemType Directory -Path "$PSScriptRoot/archives" -Force | Out-Null
+    Copy-Item $download "$PSScriptRoot/archives/$filename"
+    Copy-Item $download "$PSScriptRoot/top.jpg"
+    & "$PSScriptRoot/generate-archivejson.ps1"
+
+    if ($newHash -eq $oldHash) {
+        Write-Host "Top image content unchanged. Archive files checked."
+    } else {
+        Write-Host "Top image content changed. Previous SHA256 $oldHash"
+    }
+} finally {
+    Remove-Item $temporaryDirectory.FullName -Recurse -Force
+}

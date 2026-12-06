@@ -12,10 +12,14 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
-    - uses: FedericoCarboni/setup-ffmpeg@v3
+    - name: Install FFmpeg
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes ffmpeg
+        ffmpeg -version
     - name: initialize git setting.
       run: |
         git config --global user.name "iranika"
@@ -56,4 +60,4 @@ jobs:
         pwsh ./top/download.ps1
     - name: commit top image.
       run: |
-        (git add top/top.jpg top/top.webp && git commit -m "top:image was changed" && pwsh ./top/update-feed.ps1 && git add top/feed.atom && git commit -m "top:feed was updated" && git push) || echo "No update top page."
+        pwsh ./top/commit.ps1
