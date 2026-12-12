@@ -1,3 +1,2 @@
--r requirements-simple.txt
-mypy==1.18.2
+Pillow==12.3.0
 ruff==0.14.3
